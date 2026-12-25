@@ -9,7 +9,8 @@ async function check() {
   try {
     const r = await fetch(APP + '/ping', { signal: AbortSignal.timeout(1500) });
     const d = await r.json();
-    status(true, 'Đã nối với M Download v' + d.version);
+    if (d.catch === false) status(false, 'Đang tắt bắt link trong Cài đặt của app');
+    else status(true, 'Đã nối với M Download v' + d.version);
     chrome.action.setBadgeText({ text: '' });
   } catch { status(false, 'Chưa mở app M Download'); }
 }

@@ -20,7 +20,6 @@ const state = {
   lastClick: null,
   upd: { state: 'idle' },
   version: '',
-  whatsnew: null,
 };
 
 /* ---------- tiện ích ---------- */
@@ -151,8 +150,20 @@ setInterval(scan, 1500);
 
 /* ---------- danh sách bắt được ---------- */
 const els = new Map();
+function sameFile(a, b) {
+  if (a.type !== 'file' || !a.size || a.size !== b.size || a.name !== (b.name || fileName(b.url))) return false;
+  try { const x = new URL(a.url), y = new URL(b.url); return x.origin + x.pathname === y.origin + y.pathname; } catch { return false; }
+}
 function addItem(it) {
   let cur = state.items.get(it.url);
+  if (!cur && it.type === 'file') {   // cùng một file nhưng link mới (link tạm có chữ ký): giữ một dòng, dùng link mới nhất
+    const old = [...state.items.values()].find((d) => sameFile(d, it));
+    if (old) {
+      const picked = state.sel.delete(old.url), el = els.get(old.url);
+      state.items.delete(old.url); els.delete(old.url); if (el) el.remove();
+      if (picked) state.sel.add(it.url);
+    }
+  }
   if (!cur) {
     cur = { url: it.url, type: it.type, size: 0, mime: '', w: 0, h: 0, dom: undefined, seq: state.seq++, name: it.name || fileName(it.url) };
     state.items.set(it.url, cur);
@@ -654,6 +665,7 @@ function renderCats(cats) {
   }
 }
 $('#sAuto').onchange = async (e) => { e.target.checked = await api.setAutoStart(e.target.checked); };
+$('#sCatch').onchange = (e) => api.setSetting('catchLinks', e.target.checked);
 $('#sDone').onchange = (e) => { state.showDone = e.target.checked; api.setSetting('showDone', state.showDone); };
 $('#settingsBtn').onclick = () => openModal('#settings');
 $('#sMin').onchange = (e) => {
@@ -662,20 +674,6 @@ $('#sMin').onchange = (e) => {
   api.setSetting('minSize', state.minSize); syncSmall(); render();
 };
 $('#sQuality').onchange = (e) => { state.videoQuality = e.target.value; api.setSetting('videoQuality', state.videoQuality); render(); };
-function fmtDate(d) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; }
-function showWhatsNew() {
-  const w = state.whatsnew || { version: state.version };
-  $('#wVer').textContent = `v${w.version}` + (w.date ? ' · ' + fmtDate(w.date) : '');
-  const sec = (title, arr) => (arr && arr.length ? `<h3>${title}</h3><ul>${arr.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
-  let html = sec('Mới', w.new) + sec('Cải thiện', w.improved) + sec('Sửa lỗi', w.fixed);
-  const u = state.upd;
-  if (['available', 'downloading', 'ready'].includes(u.state)) html += `<div class="newver"><span>Có bản mới v${esc(u.version || '')}</span><button class="second" id="wUpd">Cập nhật</button></div>`;
-  $('#wBody').innerHTML = html;
-  const b = $('#wUpd'); if (b) b.onclick = () => api.updateAction();
-  $('#settings').hidden = true;
-  openModal('#whatsnew');
-}
-$('#sNew').onclick = showWhatsNew;
 
 /* ---------- cập nhật ---------- */
 const UPD_TEXT = {
@@ -732,11 +730,12 @@ api.onShortcut((s) => {
 
 (async function init() {
   const r = await api.init();
-  state.version = r.version; state.whatsnew = r.whatsnew;
+  state.version = r.version;
   state.saveDir = r.settings.saveDir; state.minSize = r.settings.minSize; state.hideSmall = r.settings.hideSmall;
   $('#sVer').textContent = 'M Download v' + r.version;
   $('#sMin').value = state.minSize;
   state.showDone = r.settings.showDone; $('#sDone').checked = state.showDone;
+  $('#sCatch').checked = r.settings.catchLinks;
   $('#sAuto').checked = r.settings.autoStart;
   renderCats(r.cats);
   state.videoQuality = r.settings.videoQuality || '1080';

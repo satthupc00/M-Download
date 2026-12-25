@@ -1,7 +1,7 @@
 {
   "name": "m-download",
   "productName": "M Download",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Bắt link và tải ảnh, video, file từ trang web",
   "author": "Mondiro",
   "license": "UNLICENSED",
@@ -25,7 +25,6 @@
     "files": [
       "main.js",
       "preload.js",
-      "whatsnew.json",
       "src/**/*",
       "build/icon.png"
     ],

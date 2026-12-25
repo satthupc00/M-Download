@@ -1,0 +1,16 @@
+{
+  "version": "1.7.0",
+  "date": "2026-12-25",
+  "new": [
+    "Bảng tải có thêm nút \"Để Chrome tải\" để trả link về trình duyệt và tự chọn chỗ lưu",
+    "Công tắc bật/tắt bắt link từ Chrome, Edge trong Cài đặt"
+  ],
+  "improved": [
+    "Bảng tải hiện ngay khi bắt được link, tên file và kích thước điền vào sau",
+    "Bấm tải nhiều lần cùng một file chỉ còn một bảng và một dòng trong danh sách",
+    "App chỉ kiểm tra bản mới khi bạn bấm nút kiểm tra cập nhật"
+  ],
+  "fixed": [
+    "Sửa lỗi bấm \"Lưu ảnh thành…\", \"Lưu liên kết thành…\" hoặc Ctrl+S trong trình duyệt mà không hiện hộp chọn chỗ lưu"
+  ]
+}

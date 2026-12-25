@@ -116,6 +116,8 @@
     </div>
     <div class="group">
       <h3>Bắt link từ Chrome</h3>
+      <label class="line check"><input type="checkbox" id="sCatch"> Bắt link tải từ Chrome, Edge</label>
+      <p class="hint">Tắt thì trình duyệt tự tải như bình thường. Khi bật, "Lưu ảnh thành…" và Ctrl+S vẫn do trình duyệt tự lưu.</p>
       <div class="line"><span>Extension gửi link tải từ Chrome, Edge sang app</span><span class="sp"></span><button class="second" id="sExt">Copy đường dẫn thư mục</button></div>
       <p class="hint">Cài một lần: mở chrome://extensions, bật "Developer mode" ở góc phải, bấm "Load unpacked", dán đường dẫn vừa copy vào ô địa chỉ của hộp chọn thư mục rồi bấm Select Folder. App cần đang chạy (chạy ngầm cũng được) thì mới bắt được link.</p>
     </div>
@@ -139,7 +141,6 @@
     <div class="group">
       <h3>Phiên bản</h3>
       <div class="line"><span id="sVer"></span><span class="sp"></span>
-        <button class="second" id="sNew"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15v4M17 17h4"/></svg>What's new</button>
         <button class="second" id="sUpd">Kiểm tra cập nhật</button></div>
       <p class="hint" id="sUpdInfo"></p>
     </div>
@@ -181,13 +182,6 @@
       <button class="second" id="pFolder">Mở thư mục</button>
       <button class="primary" id="pOpen">Mở file</button>
     </div>
-  </div>
-</div>
-
-<div class="modal" id="whatsnew" hidden>
-  <div class="dialog" role="dialog" aria-label="What's new">
-    <div class="dhead"><b>What's new</b><span class="ver" id="wVer"></span><span class="sp"></span><button class="ibtn" data-close title="Đóng (Esc)" aria-label="Đóng"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-    <div id="wBody"></div>
   </div>
 </div>
 

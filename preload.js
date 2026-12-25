@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   setAutoStart: (on) => ipcRenderer.invoke('set-auto-start', on),
   copyExtensionDir: () => ipcRenderer.invoke('copy-extension-dir'),
   popupInit: () => ipcRenderer.invoke('popup-init'),
+  popupBrowser: () => ipcRenderer.send('popup-browser'),
   popupLater: () => ipcRenderer.send('popup-later'),
   onOpenUrl: on('open-url'),
   updateAction: () => ipcRenderer.send('update-action'),
@@ -28,5 +29,6 @@ contextBridge.exposeInMainWorld('api', {
   onDownloads: on('downloads'),
   onUpdate: on('update'),
   onShortcut: on('shortcut'),
+  onPopupInfo: on('popup-info'),
   onPopup: on('popup'),
 });

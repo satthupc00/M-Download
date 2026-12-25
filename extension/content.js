@@ -14,6 +14,20 @@
     for (const el of e.composedPath ? e.composedPath() : []) if (el && el.tagName === 'A' && el.href) return el;
     return null;
   }
+  // Nhớ ảnh / link vừa bấm chuột phải: nếu sau đó người dùng chọn "Lưu thành…" thì để trình duyệt tự làm
+  const tell = (urls) => { try { chrome.runtime.sendMessage({ type: 'menu', urls }).catch(() => {}); } catch { /* extension vừa được nạp lại */ } };
+  let marked = false;
+  addEventListener('contextmenu', (e) => {
+    const urls = [];
+    for (const el of e.composedPath()) {
+      if (!el || !el.tagName) continue;
+      if (/^(IMG|VIDEO|AUDIO)$/.test(el.tagName)) urls.push(el.currentSrc || el.src);
+      else if (el.tagName === 'A' && el.href) urls.push(String(el.href));
+    }
+    marked = true;
+    tell(urls.filter(Boolean));
+  }, true);
+  addEventListener('pointerdown', (e) => { if (marked && e.button === 0) { marked = false; tell([]); } }, true);
   addEventListener('click', (e) => {
     if (!ready || !st.on || !st.alive) return;
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;

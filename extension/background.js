@@ -31,7 +31,7 @@ async function setAlive(v) {
   chrome.storage.local.set({ alive: v });      // trang web đọc để biết có nên chặn cú bấm hay không
 }
 async function syncUi() {
-  try { const r = await fetch(APP + '/ping', { signal: AbortSignal.timeout(1500) }); await setAlive(r.ok); } catch { await setAlive(false); }
+  try { const r = await fetch(APP + '/ping', { signal: AbortSignal.timeout(1500) }); const d = await r.json(); await setAlive(r.ok && d.catch !== false); } catch { await setAlive(false); }
 }
 chrome.alarms.create('ping', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'ping') syncUi(); });
@@ -39,21 +39,57 @@ chrome.runtime.onStartup.addListener(syncUi);
 chrome.storage.onChanged.addListener((c) => { if (c.on) syncUi(); });
 syncUi();
 
+// manual: người dùng tự chọn "Tải … bằng M Download" -> luôn gửi, kể cả khi đang tắt bắt link trong app
 async function sendLink(url, extra = {}) {
-  await post('/add', { url, cookie: await cookieHeader(url), ua: navigator.userAgent, ...extra });
+  const r = await post('/add', { url, cookie: await cookieHeader(url), ua: navigator.userAgent, ...extra });
   warn(false);
-  if (!alive) setAlive(true);
+  if (!alive && !extra.manual) setAlive(true);
+  if (r.id) waitChoice(r.id, url);
+}
+
+/* ---------- trả link về trình duyệt ---------- */
+const passthrough = new Set();   // link để trình duyệt tự tải, không bắt nữa
+function browserDownload(url, saveAs = false) {
+  passthrough.add(url);
+  browserUi(true);
+  return chrome.downloads.download({ url, saveAs }).catch(() => passthrough.delete(url));
+}
+// Chờ người dùng chọn trong bảng của app; bấm "Để Chrome tải" thì trình duyệt mở hộp chọn chỗ lưu
+async function waitChoice(id, url) {
+  for (let i = 0; i < 40; i++) {
+    let d;
+    try {
+      const r = await fetch(APP + '/wait', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }), signal: AbortSignal.timeout(25000) });
+      d = await r.json();
+    } catch { return; }
+    if (d.action === 'browser') { browserDownload(url, true); return; }
+    if (d.action !== 'pending') return;
+    await chrome.storage.session.get('menu');   // giữ extension thức trong lúc chờ
+  }
+}
+
+/* ---------- "Lưu ảnh thành…", "Lưu liên kết thành…", Ctrl+S: người dùng muốn tự chọn chỗ lưu -> không bắt ---------- */
+async function isSaveAs(item) {
+  const urls = [item.url, item.finalUrl].filter(Boolean).map((u) => u.split('#')[0]);
+  const { menu } = await chrome.storage.session.get('menu');   // thứ vừa được bấm chuột phải
+  if (menu && Date.now() - menu.at < 120000 && menu.urls.some((u) => urls.includes(u))) return true;
+  if (/pdf/i.test(item.mime || '')) return false;
+  const tabs = await chrome.tabs.query({ active: true });      // lưu chính trang / ảnh đang mở trong tab
+  return tabs.some((t) => t.url && urls.includes(t.url.split('#')[0]));
 }
 
 /* ---------- 1. cú bấm vào link tải trong trang (chặn trước khi trình duyệt kịp tải) ---------- */
-const passthrough = new Set();   // link để trình duyệt tự tải khi app không chạy
 chrome.runtime.onMessage.addListener((m, sender) => {
+  if (m && m.type === 'menu') {
+    const urls = (m.urls || []).filter((u) => /^https?:/.test(u)).map((u) => u.split('#')[0]);
+    chrome.storage.session.set({ menu: urls.length ? { urls, at: Date.now() } : null });
+    return;
+  }
   if (!m || m.type !== 'grab' || !/^https?:/.test(m.url || '')) return;
   sendLink(m.url, { name: baseName(m.name), referrer: m.referrer || (sender.tab && sender.tab.url) || '' })
     .catch(() => {               // app vừa tắt: trả lại cho trình duyệt tải như thường
       setAlive(false);
-      passthrough.add(m.url);
-      chrome.downloads.download({ url: m.url }).catch(() => passthrough.delete(m.url));
+      browserDownload(m.url);
     });
 });
 
@@ -64,14 +100,14 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (item.state && item.state !== 'in_progress') return;
   if (!/^https?:/.test(url) || !(await isOn())) return;
   if (!alive) await syncUi();
+  if (alive && await isSaveAs(item)) { browserUi(true); return; }
   if (!alive) return;            // app không chạy: để trình duyệt tải và hiện bảng của nó
   chrome.downloads.cancel(item.id).then(() => chrome.downloads.erase({ id: item.id })).catch(() => {});
   try {
     await sendLink(url, { name: baseName(item.filename), size: item.totalBytes > 0 ? item.totalBytes : 0, mime: item.mime || '', referrer: item.referrer || '' });
   } catch {
     setAlive(false);
-    passthrough.add(url);
-    chrome.downloads.download({ url }).catch(() => passthrough.delete(url));
+    browserDownload(url);
   }
 });
 
@@ -96,7 +132,7 @@ chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove('s' +
 // Gửi video sang app: link file thẳng -> tải như file; luồng đã ghi lại -> tải luồng; còn lại -> để app tự tìm video trên trang
 const DIRECT = /\.(mp4|webm|mkv|mov|m4v|avi|flv|mp3|m4a|ogg|wav|flac|aac)(\?|$)/i;
 async function sendVideo({ src = '', page = '', tabId = -1, title = '' }) {
-  if (/^https?:/.test(src) && !STREAM.test(src) && DIRECT.test(new URL(src).pathname + '?')) return sendLink(src, { referrer: page });
+  if (/^https?:/.test(src) && !STREAM.test(src) && DIRECT.test(new URL(src).pathname + '?')) return sendLink(src, { referrer: page, manual: true });
   let url = page, kind = 'page';
   if (/^https?:/.test(src) && STREAM.test(new URL(src).pathname + '?')) { url = src; kind = 'stream'; }
   else if (tabId >= 0) { const s = await streamsOf(tabId); if (s.length) { url = s[0]; kind = 'stream'; } }
@@ -106,7 +142,6 @@ async function sendVideo({ src = '', page = '', tabId = -1, title = '' }) {
   await post('/video', { url, kind, title, page, referrer: page, ua: navigator.userAgent,
     cookies: cookies.map((c) => ({ domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, expirationDate: c.expirationDate, name: c.name, value: c.value })) });
   warn(false);
-  if (!alive) setAlive(true);
 }
 
 /* ---------- menu chuột phải ---------- */
@@ -126,8 +161,8 @@ async function handleMenu(info, tab) {
     if (info.menuItemId === 'video') await sendVideo({ src: info.srcUrl || '', page, tabId, title });
     else if (info.menuItemId === 'pagevideo') await sendVideo({ page, tabId, title });
     else if (info.menuItemId === 'linkvideo') await sendVideo({ page: info.linkUrl, title: info.selectionText || '' });
-    else if (info.menuItemId === 'link') await sendLink(info.linkUrl, { referrer: page });
-    else if (info.menuItemId === 'image') await sendLink(info.srcUrl, { referrer: page });
+    else if (info.menuItemId === 'link') await sendLink(info.linkUrl, { referrer: page, manual: true });
+    else if (info.menuItemId === 'image') await sendLink(info.srcUrl, { referrer: page, manual: true });
     else if (info.menuItemId === 'page') { await post('/open', { url: page }); warn(false); }
   } catch { warn(true); }
 }

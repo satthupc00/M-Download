@@ -19,7 +19,7 @@ let ses = null;
 
 /* ---------- cài đặt ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { saveDir: '', minSize: 300, hideSmall: true, videoQuality: '1080', ytUpdated: 0, bounds: null, done: [], typeDirs: {}, showDone: true };
+let settings = { saveDir: '', minSize: 300, hideSmall: true, videoQuality: '1080', ytUpdated: 0, bounds: null, done: [], typeDirs: {}, showDone: true, catchLinks: true };
 function loadSettings() {
   try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); } catch { /* lần đầu mở */ }
   if (!settings.saveDir) settings.saveDir = path.join(app.getPath('downloads'), 'M-Download');
@@ -464,7 +464,6 @@ function setupUpdater() {
   updater.on('download-progress', (p) => setUpd({ state: 'downloading', percent: Math.round(p.percent), version: updState.version }));
   updater.on('update-downloaded', (i) => setUpd({ state: 'ready', version: i.version }));
   updater.on('error', () => setUpd({ state: 'error' }));
-  updater.checkForUpdates().catch(() => {});
 }
 function updateAction() {
   if (!updater) return;
@@ -502,6 +501,33 @@ async function probe(url) {
   } catch { return { name: '', size: 0, mime: '' }; }
   finally { clearTimeout(timer); ctrl.abort(); }
 }
+function guessName(url, name, mime) {
+  let n = name;
+  if (!path.extname(n)) {
+    if (!n) { try { n = decodeURIComponent(path.basename(urlPathname(url))); } catch { n = path.basename(urlPathname(url)); } }
+    if (!path.extname(n)) n += extOf(url, mime);
+  }
+  return cleanName(n, 'file');
+}
+
+/* Lựa chọn trong bảng tải, trả lời cho extension: 'browser' = để trình duyệt tự tải, 'done' = app lo */
+let nextChoice = 1;
+const choices = new Map();   // id -> {action, res}
+function setChoice(id, action) {
+  const c = choices.get(id);
+  if (!c || c.action) return;
+  c.action = action;
+  if (c.wake) c.wake();
+}
+function waitChoice(id, reply, res) {
+  const c = choices.get(id);
+  if (!c) return reply(200, { action: 'done' });
+  const answer = () => { clearTimeout(timer); c.wake = null; if (c.action) choices.delete(id); reply(200, { action: c.action || 'pending' }); };
+  const timer = setTimeout(answer, 20000);
+  if (c.action) return answer();
+  c.wake = answer;
+  res.on('close', () => { if (c.wake === answer) { clearTimeout(timer); c.wake = null; } });
+}
 function raiseWindow() {
   if (!win) return;
   if (win.isMinimized()) win.restore();
@@ -518,33 +544,35 @@ function startExtServer() {
     };
     if (origin && !fromExt) return reply(403, { ok: false });     // trang web thường không được gọi
     if (req.method === 'OPTIONS') return reply(200, { ok: true });
-    if (req.method === 'GET' && req.url === '/ping') return reply(200, { ok: true, app: 'M Download', version: app.getVersion() });
+    if (req.method === 'GET' && req.url === '/ping') return reply(200, { ok: true, app: 'M Download', version: app.getVersion(), catch: settings.catchLinks !== false });
     if (req.method !== 'POST' || !fromExt) return reply(404, { ok: false });
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 3e5) req.destroy(); });
     req.on('end', () => {
       let d; try { d = JSON.parse(body); } catch { return reply(400, { ok: false }); }
+      if (req.url === '/wait') return waitChoice(Number(d.id), reply, res);
       const url = String(d.url || '');
       if (!/^https?:\/\//.test(url) || !win) return reply(400, { ok: false });
       if (req.url === '/add') {
+        if (settings.catchLinks === false && !d.manual) return reply(409, { ok: false });   // đang tắt bắt link: trả lại cho trình duyệt
+        const id = nextChoice++;
         fromChrome.set(url, { cookie: String(d.cookie || ''), ua: String(d.ua || '') });
         if (d.referrer) referers.set(url, String(d.referrer));
-        reply(200, { ok: true });          // trả lời ngay để extension huỷ lượt tải của trình duyệt
+        reply(200, { ok: true, id });      // trả lời ngay để extension huỷ lượt tải của trình duyệt
         (async () => {
           let name = String(d.name || ''), size = Number(d.size) || 0, mime = String(d.mime || '');
+          // bật bảng tải nhỏ ngay để người dùng biết app đã bắt link, tên file và kích thước điền vào sau
+          const payload = { mode: 'ask', choice: id, info: { url, type: 'file', size, mime, name: guessName(url, name, mime), ref: String(d.referrer || '') } };
+          const pop = openAsk(payload);
+          if (path.extname(name) && size) return;
           if (!path.extname(name) || !size) {   // hỏi máy chủ tên file thật và kích thước
             const p = await probe(url);
             if (!path.extname(name) && p.name) name = p.name;
             if (!size) size = p.size;
             if (!mime) mime = p.mime;
           }
-          if (!path.extname(name)) {
-            let n = '';
-            try { n = decodeURIComponent(path.basename(urlPathname(url))); } catch { n = path.basename(urlPathname(url)); }
-            name = (name || n) + (path.extname(name || n) ? '' : extOf(url, mime));
-          }
-          // chỉ bật bảng tải nhỏ, không mở giao diện chính của app
-          openPopup({ mode: 'ask', info: { url, type: 'file', size, mime, name: cleanName(name, 'file'), ref: String(d.referrer || '') } });
+          Object.assign(payload.info, { size, mime, name: guessName(url, name, mime) });
+          if (!pop.isDestroyed()) pop.webContents.send('popup-info');
         })();
         return;
       }
@@ -564,6 +592,24 @@ function startExtServer() {
 }
 /* ---------- bảng tải nhỏ (cửa sổ riêng, dùng khi bắt link từ trình duyệt) ---------- */
 const popups = new Map();
+// Bắt lại đúng file đang hỏi (bấm tải nhiều lần) -> dùng lại bảng cũ, không mở thêm
+const linkKey = (u) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return u; } };
+const sameSigned = (a, b) => a === b || (linkKey(a) === linkKey(b) && /[?&](sig|signature|x-amz-signature|x-goog-signature|token|expires|se)=/i.test(a) && /[?&](sig|signature|x-amz-signature|x-goog-signature|token|expires|se)=/i.test(b));
+function openAsk(payload) {
+  for (const [wcId, old] of popups) {
+    if (old.mode !== 'ask' || old.started || !sameSigned(old.info.url, payload.info.url)) continue;
+    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.webContents.id === wcId);
+    if (!w) continue;
+    setChoice(old.choice, 'done');
+    choices.set(payload.choice, { action: null, wake: null });
+    popups.set(wcId, payload);
+    w.webContents.send('popup-info');
+    w.show(); w.focus();
+    return w;
+  }
+  choices.set(payload.choice, { action: null, wake: null });
+  return openPopup(payload);
+}
 function openPopup(payload) {
   const p = new BrowserWindow({
     width: 520, height: payload.mode === 'done' ? 236 : 330, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false,
@@ -574,7 +620,7 @@ function openPopup(payload) {
   });
   const id = p.webContents.id;
   popups.set(id, payload);
-  p.on('closed', () => popups.delete(id));
+  p.on('closed', () => { const x = popups.get(id); if (x && x.choice) setChoice(x.choice, 'done'); popups.delete(id); });
   p.once('ready-to-show', () => { p.show(); p.focus(); });
   p.loadFile(path.join(__dirname, 'src', 'popup.html'));
   return p;
@@ -585,6 +631,10 @@ ipcMain.handle('popup-init', (e) => {
   if (payload && payload.mode === 'video') { payload.plan = { cat: 'video', label: 'Video', dir: catDir('video') }; payload.quality = settings.videoQuality; }
   setTimeout(pushState, 0);
   return payload && { ...payload, showDone: settings.showDone !== false };
+});
+ipcMain.on('popup-browser', (e) => {   // "Để Chrome tải": trả link về trình duyệt
+  const payload = popups.get(e.sender.id);
+  if (payload && payload.choice) setChoice(payload.choice, 'browser');
 });
 ipcMain.on('popup-later', (e) => {   // "Để sau": đưa link vào bảng Bắt được của app
   const payload = popups.get(e.sender.id);
@@ -707,14 +757,16 @@ function createWindow() {
 
 /* ---------- IPC ---------- */
 ipcMain.handle('init', () => {
-  let whatsnew = null;
-  try { whatsnew = JSON.parse(fs.readFileSync(path.join(__dirname, 'whatsnew.json'), 'utf8')); } catch { /* thiếu file */ }
   setTimeout(() => { send('update', updState); pushState(); }, 0);
-  return { version: app.getVersion(), settings: { saveDir: settings.saveDir, minSize: settings.minSize, hideSmall: settings.hideSmall, videoQuality: settings.videoQuality, showDone: settings.showDone !== false, autoStart: getAutoStart() },
-    cats: catList(), whatsnew };
+  return { version: app.getVersion(), settings: { saveDir: settings.saveDir, minSize: settings.minSize, hideSmall: settings.hideSmall, videoQuality: settings.videoQuality, showDone: settings.showDone !== false, catchLinks: settings.catchLinks !== false, autoStart: getAutoStart() },
+    cats: catList() };
 });
 ipcMain.on('set-page', (_e, url) => { pageUrl = String(url || ''); });
-ipcMain.handle('download', (e, req) => startDownload(req, e.sender));
+ipcMain.handle('download', (e, req) => {
+  const p = popups.get(e.sender.id);
+  if (p && p.choice) { p.started = true; setChoice(p.choice, 'done'); }
+  return startDownload(req, e.sender);
+});
 ipcMain.on('batch-action', (_e, a) => batchAction(a));
 ipcMain.on('clear-done', () => { settings.done = []; saveSettings(); pushState(); });
 function getAutoStart() { try { return app.getLoginItemSettings({ args: ['--autostart'] }).openAtLogin; } catch { return false; } }
@@ -749,6 +801,7 @@ ipcMain.handle('pick-save-dir', async () => {
 ipcMain.on('set-setting', (_e, { key, value }) => {
   if (key === 'minSize') settings.minSize = Math.max(0, Math.min(4000, Number(value) || 0));
   else if (key === 'hideSmall') settings.hideSmall = !!value;
+  else if (key === 'catchLinks') settings.catchLinks = !!value;
   else if (key === 'showDone') settings.showDone = !!value;
   else if (key === 'videoQuality' && ['best', '2160', '1080', '720', '480', 'audio'].includes(value)) settings.videoQuality = value;
   else return;

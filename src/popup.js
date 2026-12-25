@@ -15,9 +15,10 @@ function eta(b) {
 const st = { info: null, plan: null, dir: '', id: null, done: null, showDone: true, seen: false, video: false };
 const title = (t) => { $('#ptitle').textContent = '· ' + t; };
 
-function showAsk() {
+function showAsk(keepFocus) {
   const it = st.info;
-  title(st.video ? 'Tải video' : 'Tải file');
+  title(st.video ? 'Tải video' : 'Đã bắt link từ trình duyệt');
+  $('#dBrowser').hidden = !st.browser;
   document.querySelectorAll('.fileRow').forEach((e) => { e.hidden = st.video; });
   document.querySelectorAll('.vidRow').forEach((e) => { e.hidden = !st.video; });
   if (st.video) {
@@ -32,14 +33,16 @@ function showAsk() {
   $('#dDir').textContent = st.dir; $('#dDir').title = st.dir;
   $('#dRememberText').textContent = `Luôn lưu ${st.video ? 'video' : `loại "${st.plan.label}"`} vào thư mục này`;
   $('#ask').hidden = false;
-  $('#dGo').focus();
+  if (!keepFocus) $('#dGo').focus();
 }
 $('#dPick').onclick = async () => {
   const p = await api.pickDir(st.dir);
-  if (p) { st.dir = p; $('#dDir').textContent = p; $('#dDir').title = p; $('#dRemember').checked = true; }
+  if (p) { st.dir = p; st.dirPicked = true; $('#dDir').textContent = p; $('#dDir').title = p; $('#dRemember').checked = true; }
 };
 $('#dCancel').onclick = () => window.close();
+$('#dBrowser').onclick = () => { api.popupBrowser(); window.close(); };
 $('#dLater').onclick = () => { api.popupLater(); window.close(); };
+$('#dName').oninput = () => { st.nameEdited = true; };
 $('#dName').onkeydown = (e) => { if (e.key === 'Enter') $('#dGo').click(); };
 $('#dGo').onclick = async () => {
   const it = st.info;
@@ -107,13 +110,24 @@ $('#pFolder').onclick = () => { api.openPath(st.done.file); window.close(); };
 $('#pOpen').onclick = () => { api.openFile(st.done.file); window.close(); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
 
+// tên file thật / kích thước vừa hỏi được từ máy chủ: điền vào, giữ những gì người dùng đã sửa
+api.onPopupInfo(async () => {
+  const p = await api.popupInit();
+  if (!p || !p.info || $('#ask').hidden) return;
+  const name = $('#dName').value;
+  st.info = p.info; st.plan = p.plan;
+  if (!st.dirPicked) st.dir = p.plan.dir;
+  showAsk(true);
+  if (st.nameEdited) $('#dName').value = name;
+});
+
 (async function init() {
   const p = await api.popupInit();
   if (!p) { window.close(); return; }
   st.showDone = p.showDone;
   if (p.mode === 'done') { st.id = p.done.id; showDone(p.done); return; }
   st.info = p.info; st.plan = p.plan; st.dir = p.plan.dir;
-  st.video = p.mode === 'video';
+  st.video = p.mode === 'video'; st.browser = !!p.choice;
   if (st.video) $('#dQuality').value = p.quality || '1080';
   showAsk();
 })();

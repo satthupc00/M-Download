@@ -87,8 +87,8 @@ input[type=checkbox]:disabled{opacity:.35;cursor:default}
 .list:empty+.empty{display:grid}
 .item{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:6px}
 .list#list .item{cursor:pointer}
-.item:hover{background:var(--hover);transform:translateX(3px);box-shadow:inset 3px 0 0 var(--red)}
-.item.sel{background:var(--selected-bg);box-shadow:inset 3px 0 0 var(--red)}
+.item:hover{background:var(--hover);transform:translateY(-1px);box-shadow:0 0 0 1px var(--red)}
+.item.sel{background:var(--selected-bg);box-shadow:0 0 0 1px var(--red)}
 .item.off{opacity:.55;cursor:default!important}
 .thumb{width:44px;height:44px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;color:#fffc;background:#3b4050;font-size:11px;font-weight:700;overflow:hidden}
 .thumb img{width:100%;height:100%;object-fit:cover;display:block}
@@ -119,7 +119,7 @@ input[type=checkbox]:disabled{opacity:.35;cursor:default}
 
 /* toast */
 .toasts{position:fixed;left:50%;bottom:46px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center;z-index:30;pointer-events:none}
-.toast{pointer-events:auto;display:flex;align-items:center;gap:12px;max-width:560px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--red);border-radius:6px;padding:8px 12px;box-shadow:0 10px 24px rgba(0,0,0,.45);animation:rise .3s var(--ease-out)}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:12px;max-width:560px;background:var(--panel);border:1px solid var(--red);border-radius:6px;padding:8px 12px;box-shadow:0 10px 24px rgba(0,0,0,.45);animation:rise .3s var(--ease-out)}
 .toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toast.out{opacity:0;transform:translateY(6px)}
 .toast button{border:1px solid var(--red);background:none;color:var(--text);border-radius:6px;padding:3px 10px;white-space:nowrap}
@@ -167,10 +167,6 @@ input[type=text]:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(229,56,
 .catrow b{width:96px;flex:0 0 auto;font-weight:600}
 .catrow .path{flex:1;color:var(--muted)}
 .catrow .second{height:26px;padding:0 8px;font-size:12px}
-#wBody h3{margin:14px 0 6px;font-size:13px}
-#wBody ul{margin:0;padding-left:18px;color:var(--text)}
-#wBody li{margin:4px 0}
-#wBody .newver{margin-top:14px;display:flex;align-items:center;gap:10px;color:var(--green)}
 
 @media (max-width:980px){.side{width:320px}}
 @media (prefers-reduced-motion:reduce){*,*::after{transition:none!important;animation:none!important}}

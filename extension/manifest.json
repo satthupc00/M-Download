@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "M Download",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Gửi link tải từ trình duyệt sang app M Download. Created by Mondiro.",
   "permissions": ["downloads", "downloads.ui", "contextMenus", "storage", "cookies", "alarms", "webRequest"],
   "host_permissions": ["<all_urls>"],
